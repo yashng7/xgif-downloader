@@ -48,6 +48,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { VisitorCounter } from "@/components/visitor-counter";
 import {
   GIF_PRESETS,
   MAX_GIF_DURATION_SEC,
@@ -311,7 +312,10 @@ export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
           <span>xgif</span>
         </button>
 
-        <ThemeToggle />
+        <div className="flex items-center gap-2">
+          <VisitorCounter />
+          <ThemeToggle />
+        </div>
       </header>
 
       {/* Main Centered Content */}
