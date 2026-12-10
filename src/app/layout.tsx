@@ -15,11 +15,43 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const SITE_URL = "https://xgif-downloader.yashng7.workers.dev";
+const SITE_TITLE = "xgif — Download X GIFs";
+const SITE_DESCRIPTION =
+  "Minimalistic, free X (Twitter) GIF downloader. Save any public X post GIF as a real .gif or .mp4 right in your browser.";
+
 export const metadata: Metadata = {
-  title: "xgif — Download X GIFs",
-  description:
-    "Minimalistic, free X (Twitter) GIF downloader. Save any public X post GIF as a real .gif or .mp4 right in your browser.",
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
   referrer: "no-referrer",
+  openGraph: {
+    type: "website",
+    url: SITE_URL,
+    siteName: "xgif",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: "/og-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: SITE_TITLE,
+        type: "image/jpeg",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: "/og-image.jpg",
+        alt: SITE_TITLE,
+      },
+    ],
+  },
 };
 
 export default function RootLayout({
