@@ -162,7 +162,11 @@ export async function convertMp4ToGif(options: {
   throwIfAborted(signal);
   onProgress?.(5, "Fetching video…");
 
-  const res = await fetch(mp4Url, { mode: "cors", signal });
+  const res = await fetch(mp4Url, {
+    mode: "cors",
+    referrerPolicy: "no-referrer",
+    signal,
+  });
   if (!res.ok) {
     throw new Error("Could not download video for conversion.");
   }

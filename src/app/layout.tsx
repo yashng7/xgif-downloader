@@ -19,6 +19,7 @@ export const metadata: Metadata = {
   title: "xgif — Download X GIFs",
   description:
     "Minimalistic, free X (Twitter) GIF downloader. Save any public X post GIF as a real .gif or .mp4 right in your browser.",
+  referrer: "no-referrer",
 };
 
 export default function RootLayout({

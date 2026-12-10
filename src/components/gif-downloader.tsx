@@ -295,7 +295,10 @@ export function GifDownloader() {
     setDownloadingMp4(true);
 
     try {
-      const res = await fetch(activeMedia.mp4Url, { mode: "cors" });
+      const res = await fetch(activeMedia.mp4Url, {
+        mode: "cors",
+        referrerPolicy: "no-referrer",
+      });
       if (!res.ok) throw new Error("Direct download failed");
       const blob = await res.blob();
       triggerBrowserDownload(blob, filename);
@@ -473,11 +476,15 @@ export function GifDownloader() {
                         {activeMedia.width}×{activeMedia.height}
                       </Badge>
                     )}
-                    {typeof activeMedia.durationSec === "number" && (
-                      <Badge variant="outline" className="font-mono text-[11px]">
-                        {activeMedia.durationSec}s
-                      </Badge>
-                    )}
+                    {typeof activeMedia.durationSec === "number" &&
+                      activeMedia.durationSec > 0 && (
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-[11px]"
+                        >
+                          {activeMedia.durationSec}s
+                        </Badge>
+                      )}
                   </div>
                   <CardDescription className="truncate">
                     @{tweet.author.handle}
