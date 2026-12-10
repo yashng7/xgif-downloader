@@ -58,36 +58,44 @@ import {
   type GifConversionResult,
   type GifQualityPreset,
 } from "@/lib/mp4-to-gif";
-import { parseTweetId, type ResolvedMedia, type ResolvedTweet } from "@/lib/x-resolver";
+import {
+  parseTweetId,
+  resolveTweetMedia,
+  type ResolvedMedia,
+  type ResolvedTweet,
+} from "@/lib/x-resolver";
 
-interface GifDownloaderProps {
-  initialInput?: string;
+function extractInitialTweetFromLocation(): string {
+  if (typeof window === "undefined") return "";
+
+  const params = new URLSearchParams(window.location.search);
+  const queryVal = params.get("url") ?? params.get("id");
+  if (queryVal && parseTweetId(queryVal)) {
+    return queryVal;
+  }
+
+  // URL-swap support: https://your-domain/<username>/status/<id>
+  const pathMatch = window.location.pathname.match(
+    /^\/([^/]+)\/status(?:es)?\/(\d{1,25})/i
+  );
+  if (pathMatch?.[1] && pathMatch?.[2]) {
+    return `https://x.com/${pathMatch[1]}/status/${pathMatch[2]}`;
+  }
+
+  return "";
 }
 
-function buildProxyUrl(
-  mediaUrl: string,
-  options?: { download?: boolean; filename?: string }
-): string {
-  const params = new URLSearchParams({ url: mediaUrl });
-  if (options?.download) {
-    params.set("download", "1");
-  }
-  if (options?.filename) {
-    params.set("filename", options.filename);
-  }
-  return `/api/media?${params.toString()}`;
-}
-
-export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
-  const [input, setInput] = React.useState(initialInput);
+export function GifDownloader() {
+  const [input, setInput] = React.useState("");
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [tweet, setTweet] = React.useState<ResolvedTweet | null>(null);
   const [selectedIndex, setSelectedIndex] = React.useState("0");
   const [preset, setPreset] = React.useState<GifQualityPreset>("standard");
 
-  // GIF conversion state
+  // Conversion & download state
   const [converting, setConverting] = React.useState(false);
+  const [downloadingMp4, setDownloadingMp4] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
   const [stage, setStage] = React.useState("");
   const [copiedLink, setCopiedLink] = React.useState(false);
@@ -120,7 +128,8 @@ export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
         return;
       }
 
-      if (!parseTweetId(value)) {
+      const tweetId = parseTweetId(value);
+      if (!tweetId) {
         setError(
           "That doesn't look like an X post URL. Try pasting a link like https://x.com/user/status/1234567890"
         );
@@ -134,17 +143,21 @@ export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
       setSelectedIndex("0");
 
       try {
-        const res = await fetch(
-          `/api/resolve?url=${encodeURIComponent(value)}`
-        );
-        const data = await res.json();
+        const resolved = await resolveTweetMedia(tweetId);
 
-        if (!res.ok) {
-          setError(data?.error ?? "Unable to load media from this post.");
+        if (!resolved) {
+          setError(
+            "Could not load this post. It may be private, deleted, age-restricted, or temporarily unavailable."
+          );
           return;
         }
 
-        setTweet(data as ResolvedTweet);
+        if (resolved.media.length === 0) {
+          setError("This post does not contain a GIF or video.");
+          return;
+        }
+
+        setTweet(resolved);
       } catch {
         setError("Network error while fetching post. Please try again.");
       } finally {
@@ -157,11 +170,22 @@ export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
   // Auto-resolve when opened via URL-swap route (/user/status/id) or ?url=
   const hasAutoFetchedRef = React.useRef(false);
   React.useEffect(() => {
-    if (initialInput && !hasAutoFetchedRef.current) {
-      hasAutoFetchedRef.current = true;
-      void resolveUrl(initialInput);
-    }
-  }, [initialInput, resolveUrl]);
+    if (hasAutoFetchedRef.current) return;
+    hasAutoFetchedRef.current = true;
+    const initial = extractInitialTweetFromLocation();
+    if (!initial) return;
+
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setInput(initial);
+      void resolveUrl(initial);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [resolveUrl]);
 
   // Abort ongoing conversion on unmount
   React.useEffect(() => {
@@ -232,7 +256,7 @@ export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
 
     try {
       const result = await convertMp4ToGif({
-        proxiedMp4Url: buildProxyUrl(activeMedia.mp4Url),
+        mp4Url: activeMedia.mp4Url,
         preset,
         signal: controller.signal,
         onProgress: (pct, label) => {
@@ -265,20 +289,23 @@ export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
     }
   };
 
-  const handleDownloadMp4 = () => {
-    if (!tweet || !activeMedia) return;
+  const handleDownloadMp4 = async () => {
+    if (!tweet || !activeMedia || downloadingMp4) return;
     const filename = `${tweet.author.handle}-${tweet.id}.mp4`;
-    const href = buildProxyUrl(activeMedia.mp4Url, {
-      download: true,
-      filename,
-    });
-    const a = document.createElement("a");
-    a.href = href;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    toast.success("Downloading MP4");
+    setDownloadingMp4(true);
+
+    try {
+      const res = await fetch(activeMedia.mp4Url, { mode: "cors" });
+      if (!res.ok) throw new Error("Direct download failed");
+      const blob = await res.blob();
+      triggerBrowserDownload(blob, filename);
+      toast.success(`Downloaded MP4 (${formatBytes(blob.size)})`);
+    } catch {
+      window.open(activeMedia.mp4Url, "_blank", "noopener,noreferrer");
+      toast.info("Opened MP4 in a new tab");
+    } finally {
+      setDownloadingMp4(false);
+    }
   };
 
   const handleCopyDirectLink = async () => {
@@ -505,12 +532,9 @@ export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
                 <div className="overflow-hidden rounded-lg border bg-muted/30">
                   <video
                     key={activeMedia.mp4Url}
-                    src={buildProxyUrl(activeMedia.mp4Url)}
-                    poster={
-                      activeMedia.thumbnailUrl
-                        ? buildProxyUrl(activeMedia.thumbnailUrl)
-                        : undefined
-                    }
+                    src={activeMedia.mp4Url}
+                    poster={activeMedia.thumbnailUrl}
+                    crossOrigin="anonymous"
                     autoPlay
                     loop
                     muted
@@ -578,8 +602,13 @@ export function GifDownloader({ initialInput = "" }: GifDownloaderProps) {
                     variant="outline"
                     size="lg"
                     onClick={handleDownloadMp4}
+                    disabled={downloadingMp4}
                   >
-                    <FilmIcon className="size-4" />
+                    {downloadingMp4 ? (
+                      <Loader2Icon className="size-4 animate-spin" />
+                    ) : (
+                      <FilmIcon className="size-4" />
+                    )}
                     <span>MP4</span>
                   </Button>
 

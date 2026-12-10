@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/tooltip";
 
 const SESSION_KEY = "xgif_visitor_counted";
+const ABACUS_NAMESPACE = "xgif-downloader-yashng7";
+const ABACUS_KEY = "visitors";
 
 const numberFormatter = new Intl.NumberFormat("en-US");
 
@@ -34,13 +36,22 @@ export function VisitorCounter() {
           // Ignore restricted storage environments
         }
 
-        const res = await fetch("/api/visitors", {
-          method: alreadyCounted ? "GET" : "POST",
-          cache: "no-store",
-        });
+        const action = alreadyCounted ? "get" : "hit";
+        const res = await fetch(
+          `https://abacus.jasoncameron.dev/${action}/${ABACUS_NAMESPACE}/${ABACUS_KEY}`,
+          {
+            cache: "no-store",
+            signal: AbortSignal.timeout(6000),
+          }
+        );
+
+        if (action === "get" && res.status === 404) {
+          if (!cancelled) setCount(0);
+          return;
+        }
 
         if (!res.ok) return;
-        const data = (await res.json()) as { count?: number };
+        const data = (await res.json()) as { value?: number };
 
         if (!alreadyCounted) {
           try {
@@ -50,8 +61,12 @@ export function VisitorCounter() {
           }
         }
 
-        if (!cancelled && typeof data.count === "number") {
-          setCount(data.count);
+        if (
+          !cancelled &&
+          typeof data.value === "number" &&
+          data.value >= 0
+        ) {
+          setCount(data.value);
         }
       } catch {
         // Silently hide badge if counter service is unreachable

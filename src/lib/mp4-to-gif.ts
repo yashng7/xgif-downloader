@@ -151,18 +151,18 @@ function waitForLoadedData(
 }
 
 export async function convertMp4ToGif(options: {
-  proxiedMp4Url: string;
+  mp4Url: string;
   preset: GifQualityPreset;
   onProgress?: (percent: number, stage: string) => void;
   signal?: AbortSignal;
 }): Promise<GifConversionResult> {
-  const { proxiedMp4Url, preset, onProgress, signal } = options;
+  const { mp4Url, preset, onProgress, signal } = options;
   const config = GIF_PRESETS[preset];
 
   throwIfAborted(signal);
   onProgress?.(5, "Fetching video…");
 
-  const res = await fetch(proxiedMp4Url, { signal });
+  const res = await fetch(mp4Url, { mode: "cors", signal });
   if (!res.ok) {
     throw new Error("Could not download video for conversion.");
   }

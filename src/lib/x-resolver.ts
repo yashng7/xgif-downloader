@@ -18,13 +18,10 @@ export interface ResolvedTweet {
     avatarUrl?: string;
   };
   media: ResolvedMedia[];
-  source: "syndication" | "fxtwitter" | "vxtwitter";
+  source: "fxtwitter" | "vxtwitter";
 }
 
-const ALLOWED_MEDIA_HOSTS = new Set([
-  "video.twimg.com",
-  "pbs.twimg.com",
-]);
+const ALLOWED_MEDIA_HOSTS = new Set(["video.twimg.com", "pbs.twimg.com"]);
 
 export function isAllowedMediaUrl(rawUrl: string): boolean {
   try {
@@ -42,24 +39,16 @@ export function parseTweetId(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
 
-  // Bare numeric tweet ID
   if (/^\d{1,25}$/.test(trimmed)) {
     return trimmed;
   }
 
-  // Match /status/<id> or /statuses/<id> from x.com, twitter.com, fxtwitter, vxtwitter, etc.
   const statusMatch = trimmed.match(/\/status(?:es)?\/(\d{1,25})/i);
   if (statusMatch?.[1]) {
     return statusMatch[1];
   }
 
   return null;
-}
-
-function computeSyndicationToken(id: string): string {
-  return ((Number(id) / 1e15) * Math.PI)
-    .toString(36)
-    .replace(/(0+|\.)/g, "");
 }
 
 function pickBestMp4Variant(
@@ -90,103 +79,6 @@ function pickBestMp4Variant(
 
   mp4s.sort((a, b) => b.bitrate - a.bitrate);
   return mp4s[0].url;
-}
-
-interface SyndicationMediaDetail {
-  id_str?: string;
-  type?: string;
-  media_url_https?: string;
-  original_info?: { width?: number; height?: number };
-  video_info?: {
-    duration_millis?: number;
-    variants?: Array<{
-      bitrate?: number;
-      content_type?: string;
-      url?: string;
-    }>;
-  };
-}
-
-interface SyndicationResponse {
-  id_str?: string;
-  text?: string;
-  user?: {
-    name?: string;
-    screen_name?: string;
-    profile_image_url_https?: string;
-  };
-  mediaDetails?: SyndicationMediaDetail[];
-  quoted_tweet?: SyndicationResponse;
-}
-
-function extractSyndicationMedia(data: SyndicationResponse): ResolvedMedia[] {
-  const details = data.mediaDetails ?? [];
-  const items: ResolvedMedia[] = [];
-
-  for (let i = 0; i < details.length; i++) {
-    const item = details[i];
-    if (item.type !== "animated_gif" && item.type !== "video") continue;
-    const mp4Url = pickBestMp4Variant(item.video_info?.variants);
-    if (!mp4Url) continue;
-
-    items.push({
-      id: item.id_str ?? `${data.id_str ?? "media"}-${i}`,
-      type: item.type === "animated_gif" ? "gif" : "video",
-      mp4Url,
-      thumbnailUrl:
-        item.media_url_https && isAllowedMediaUrl(item.media_url_https)
-          ? item.media_url_https
-          : undefined,
-      width: item.original_info?.width,
-      height: item.original_info?.height,
-      durationSec:
-        typeof item.video_info?.duration_millis === "number"
-          ? Math.round((item.video_info.duration_millis / 1000) * 10) / 10
-          : undefined,
-    });
-  }
-
-  return items;
-}
-
-async function fetchFromSyndication(id: string): Promise<ResolvedTweet | null> {
-  const token = computeSyndicationToken(id);
-  const url = `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(id)}&lang=en&token=${encodeURIComponent(token)}`;
-
-  const res = await fetch(url, {
-    headers: {
-      "User-Agent": "xgif-downloader/1.0",
-      Accept: "application/json",
-    },
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!res.ok) return null;
-  const data = (await res.json()) as SyndicationResponse;
-  if (!data?.id_str) return null;
-
-  let media = extractSyndicationMedia(data);
-  if (media.length === 0 && data.quoted_tweet) {
-    media = extractSyndicationMedia(data.quoted_tweet);
-  }
-
-  const handle = data.user?.screen_name ?? "unknown";
-  return {
-    id: data.id_str,
-    text: data.text ?? "",
-    url: `https://x.com/${handle}/status/${data.id_str}`,
-    author: {
-      name: data.user?.name ?? handle,
-      handle,
-      avatarUrl:
-        data.user?.profile_image_url_https &&
-        isAllowedMediaUrl(data.user.profile_image_url_https)
-          ? data.user.profile_image_url_https
-          : undefined,
-    },
-    media,
-    source: "syndication",
-  };
 }
 
 interface FxVideo {
@@ -258,13 +150,13 @@ function extractFxMedia(tweet: FxTweet): ResolvedMedia[] {
 }
 
 async function fetchFromFxTwitter(id: string): Promise<ResolvedTweet | null> {
-  const res = await fetch(`https://api.fxtwitter.com/status/${encodeURIComponent(id)}`, {
-    headers: {
-      "User-Agent": "xgif-downloader/1.0",
-      Accept: "application/json",
-    },
-    signal: AbortSignal.timeout(8000),
-  });
+  const res = await fetch(
+    `https://api.fxtwitter.com/status/${encodeURIComponent(id)}`,
+    {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10000),
+    }
+  );
 
   if (!res.ok) return null;
   const data = (await res.json()) as FxResponse;
@@ -304,7 +196,6 @@ interface VxMediaExtended {
 
 interface VxResponse {
   tweetID?: string;
-  conversationID?: string;
   text?: string;
   tweetURL?: string;
   user_name?: string;
@@ -347,11 +238,8 @@ async function fetchFromVxTwitter(id: string): Promise<ResolvedTweet | null> {
   const res = await fetch(
     `https://api.vxtwitter.com/Twitter/status/${encodeURIComponent(id)}`,
     {
-      headers: {
-        "User-Agent": "xgif-downloader/1.0",
-        Accept: "application/json",
-      },
-      signal: AbortSignal.timeout(8000),
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10000),
     }
   );
 
@@ -387,12 +275,7 @@ async function fetchFromVxTwitter(id: string): Promise<ResolvedTweet | null> {
 export async function resolveTweetMedia(
   id: string
 ): Promise<ResolvedTweet | null> {
-  const providers = [
-    fetchFromSyndication,
-    fetchFromFxTwitter,
-    fetchFromVxTwitter,
-  ];
-
+  const providers = [fetchFromFxTwitter, fetchFromVxTwitter];
   let fallbackWithoutMedia: ResolvedTweet | null = null;
 
   for (const provider of providers) {
